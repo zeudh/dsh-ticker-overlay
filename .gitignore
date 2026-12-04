@@ -1,0 +1,9 @@
+node_modules/
+ticker.log
+ticker.log.1
+port.txt
+pin.txt
+window-state.json
+*.tmp
+.DS_Store
+Thumbs.db
