@@ -1,0 +1,4 @@
+# Bundle patch: mount the ticker bridge into the DSH plugin tree.
+- insert:
+    - id: ticker-bridge
+      name: dsh-ticker-bridge
