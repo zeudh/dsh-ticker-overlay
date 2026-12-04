@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: transparent;
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+    color: #e9edf3;
+    overflow: hidden;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+  #bar {
+    height: 100%;
+    padding: 2px 8px 4px 9px;
+    background: rgba(13, 16, 21, 0.30);
+    border: 1px solid transparent;
+    border-radius: 0 0 10px 10px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #log, #state, #idle { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.7); }
+  #grip {
+    flex: 0 0 auto; width: 14px; height: 15px; line-height: 13px;
+    text-align: center; color: #9aa6b8; font-size: 11px; cursor: ns-resize;
+    display: none; -webkit-app-region: no-drag;
+  }
+  #gripw {
+    flex: 0 0 auto; width: 14px; height: 15px; line-height: 13px;
+    text-align: center; color: #9aa6b8; font-size: 11px; cursor: ew-resize;
+    display: none; -webkit-app-region: no-drag;
+  }
+  body.unlocked #grip, body.unlocked #gripw { display: block; }
+  body.unlocked { cursor: default; }
+  body.unlocked #bar { border-color: rgba(120, 170, 255, 0.55); }
+  #head {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: #dfe7f2;
+    height: 15px; flex: 0 0 auto;
+    -webkit-app-region: no-drag;
+  }
+  body.unlocked #head { -webkit-app-region: drag; cursor: move; }
+  #dot { width: 6px; height: 6px; border-radius: 50%; background: #6b7280; flex: 0 0 auto; }
+  #dot.busy { background: #37d67a; box-shadow: 0 0 6px #37d67a; }
+  #dot.warn { background: #f5a524; box-shadow: 0 0 6px #f5a524; }
+  #state { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #idle { flex: 0 0 auto; color: #6f7b8c; }
+  #sid { flex: 0 0 auto; color: #7f8ea3; font-size: 10.5px; letter-spacing: 0.3px; }
+  #usage { flex: 0 0 auto; color: #8fa0b6; font-size: 10.5px; letter-spacing: 0.2px; }
+  #usage.hot { color: #f5a524; }
+  #usage.full { color: #ff7b7b; }
+  /* 「正在干什么」行：图标 + 动作 + 细节，按事件类型上色 */
+  /* 收起来时正文最多 3 行，不然一条长回答把下面的历史全挤没了 */
+  body.locked .row.say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .row.act { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+  .row.act .ic { flex: 0 0 auto; width: 13px; text-align: center; font-size: 11px; }
+  .row.act .vb { flex: 0 0 auto; }
+  .row.act .det { flex: 1 1 auto; min-width: 0; color: #8f9bab; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t-think { color: #8ab4ff; }
+  .t-cmd { color: #45c98a; }
+  .t-edit { color: #f0c15a; }
+  .t-read { color: #9aa6b8; }
+  .t-search { color: #58d2cf; }
+  .t-net { color: #b08cff; }
+  .t-agent { color: #f08fb8; }
+  .t-plan { color: #9fd07a; }
+  .btn {
+    flex: 0 0 auto; width: 18px; height: 15px; line-height: 13px;
+    text-align: center; border-radius: 4px; color: #9aa6b8; font-size: 12px;
+    cursor: pointer; -webkit-app-region: no-drag;
+  }
+  .btn:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+  #log {
+    flex: 1 1 auto; overflow: hidden;
+    font-size: 13px; line-height: 1.35;
+    display: flex; flex-direction: column;
+    justify-content: flex-end; /* 收起时贴底排，超出就把最老的裁在顶上，最新的永远可见 */
+  }
+  body.unlocked #log { overflow-y: auto; overflow-x: hidden; justify-content: flex-start; }
+  body.unlocked #log::-webkit-scrollbar { width: 6px; }
+  body.unlocked #log::-webkit-scrollbar-thumb { background: rgba(140, 170, 210, 0.35); border-radius: 3px; }
+  body.unlocked #log::-webkit-scrollbar-track { background: transparent; }
+  .row { flex: 0 0 auto; white-space: normal; word-break: break-all; }
+  .row.say { color: #eef2f8; }
+  .row.user { color: #f0c674; }
+  .row.state { color: #b3c0d2; font-size: 11.5px; line-height: 1.3; }
+  #composer {
+    display: none; flex: 0 0 auto; align-items: center; gap: 6px;
+    margin-top: 4px; padding-top: 4px;
+    border-top: 1px solid rgba(120, 170, 255, 0.22);
+    -webkit-app-region: no-drag;
+  }
+  body.unlocked #composer { display: flex; }
+  #say {
+    flex: 1 1 auto; min-width: 60px; height: 21px; border: 0; border-radius: 5px;
+    background: rgba(255, 255, 255, 0.10); color: #eef2f8; font-size: 12px;
+    padding: 0 8px; outline: none; font-family: inherit;
+  }
+  #say::placeholder { color: #7d8798; }
+  #say:focus { background: rgba(255, 255, 255, 0.16); }
+  #send, #stop {
+    flex: 0 0 auto; height: 21px; padding: 0 9px; border-radius: 5px; border: 0;
+    background: rgba(120, 170, 255, 0.22); color: #dfe7f2;
+    font-size: 11.5px; cursor: pointer; font-family: inherit;
+  }
+  #send:hover, #stop:hover { background: rgba(120, 170, 255, 0.40); color: #fff; }
+  #stop { background: rgba(255, 110, 110, 0.22); }
+  #stop:hover { background: rgba(255, 110, 110, 0.42); }
+  /* 边缘热区：盖掉 Windows 那个「禁止」光标，换成对应的缩放光标 */
+  #edges { position: fixed; inset: 0; display: none; pointer-events: none; -webkit-app-region: no-drag; }
+  body.unlocked #edges { display: block; }
+  #edges i { position: absolute; pointer-events: auto; -webkit-app-region: no-drag; display: block; }
+  #edges .e-n { top: 0; left: 8px; right: 8px; height: 4px; cursor: n-resize; }
+  #edges .e-s { bottom: 0; left: 8px; right: 8px; height: 4px; cursor: s-resize; }
+  #edges .e-w { left: 0; top: 8px; bottom: 8px; width: 4px; cursor: w-resize; }
+  #edges .e-e { right: 0; top: 8px; bottom: 8px; width: 4px; cursor: e-resize; }
+  #edges .e-nw { top: 0; left: 0; width: 8px; height: 8px; cursor: nw-resize; }
+  #edges .e-ne { top: 0; right: 0; width: 8px; height: 8px; cursor: ne-resize; }
+  #edges .e-sw { bottom: 0; left: 0; width: 8px; height: 8px; cursor: sw-resize; }
+  #edges .e-se { bottom: 0; right: 0; width: 8px; height: 8px; cursor: se-resize; }
+</style>
+</head>
+<body class="locked">
+  <!-- 边缘热区：只改鼠标光标。Windows 原生边框给的是「禁止」光标，看着像不能拖，其实能拖。 -->
+  <div id="edges">
+    <i class="e-n"></i><i class="e-s"></i><i class="e-w"></i><i class="e-e"></i>
+    <i class="e-nw"></i><i class="e-ne"></i><i class="e-sw"></i><i class="e-se"></i>
+  </div>
+  <div id="bar">
+    <div id="head">
+      <div id="dot"></div>
+      <div id="state">等待数据…</div>
+      <div id="idle">—</div>
+      <div id="usage" title="本轮 输入 ↑ / 输出 ↓ token · 上下文占用">—</div>
+      <div id="sid" title="当前跟的会话">—</div>
+      <div id="grip" class="hit" title="上下拖动改高度，双击恢复自动高度">⇕</div>
+      <div id="gripw" class="hit" title="左右拖动改宽度">⇔</div>
+      <div class="btn hit" id="btn-pin" title="锁定会话：锁住后不再跟着别的会话跳">🔓</div>
+      <div class="btn hit" id="btn-lock" title="解锁：可拖动、改高度、滚轮翻历史">⤢</div>
+      <div class="btn hit" id="btn-close" title="关闭">×</div>
+    </div>
+    <div id="composer">
+      <input id="say" type="text" placeholder="在这儿打字发给我…" spellcheck="false" />
+      <button id="send" title="发送（回车）">发送</button>
+      <button id="stop" title="让当前这轮停下来">■ 停止</button>
+    </div>
+    <div id="log"></div>
+  </div>
+<script>
+  const MAX = 1000;
+  const rows = [];
+  const logEl = document.getElementById('log');
+  const stateEl = document.getElementById('state');
+  const idleEl = document.getElementById('idle');
+  const dotEl = document.getElementById('dot');
+  const usageEl = document.getElementById('usage');
+
+  // token / 上下文用量：每步 assistant/message 带 usage，request/context 带窗口大小
+  let usageIn = 0;
+  let usageOut = 0;
+  let pressure = 0;
+  let ctxWindow = 1000000; // 模型窗口 1M；reader 推来窗口值再覆盖
+
+  function fmtTok(n) {
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k';
+    return String(n);
+  }
+
+  function renderUsage() {
+    const parts = [];
+    if (usageIn || usageOut) parts.push('↑' + fmtTok(usageIn) + ' ↓' + fmtTok(usageOut));
+    const ratio = ctxWindow > 0 && pressure > 0 ? pressure / ctxWindow : 0;
+    if (ratio > 0) parts.push(Math.round(ratio * 100) + '%');
+    usageEl.textContent = parts.length ? parts.join(' ') : '—';
+    usageEl.className = ratio >= 0.95 ? 'full' : ratio >= 0.8 ? 'hot' : '';
+    usageEl.title = '本轮 输入 ' + usageIn + ' / 输出 ' + usageOut + ' token；上下文 ' + pressure
+      + (ctxWindow > 0 ? ' / ' + ctxWindow : '') + ' token';
+  }
+
+  let lastEventAt = Date.now();
+  let busy = false;
+  let stateText = '空闲';
+  let pendingTool = 0; // 工具调用在飞的个数：>0 时慢不是「卡住」，是在等工具
+  let stickBottom = true;
+  let lastHeight = 0;      // 窗口当前记着的高度（自动或手拖都写这里）
+  let manualHeight = 0;    // 收起态手动拖过的高度
+  let unlockedH = 0;       // 解锁态手动拖过的高度，下次展开用它
+  let unlocked = false;
+
+  function isAtBottom() {
+    return logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 6;
+  }
+
+  // 首屏回放几百条时会连续来事件，逐条重建 DOM 会卡；合并到下一帧再画
+  let renderQueued = false;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      render(true);
+    });
+  }
+
+  function add(obj) {
+    const kind = obj.kind || 'state';
+    const text = String(obj.text == null ? '' : obj.text).trim();
+    if (obj.session) setSid(obj.session, obj.pinned);
+    if (kind === 'busy') {
+      pendingTool = obj.pending || 0;
+      updateChrome();
+      return;
+    }
+    if (kind === 'act') {
+      const t = Date.now();
+      lastEventAt = t;
+      busy = true;
+      stateText = obj.verb || '工作中';
+      rows.push({ kind: 'act', icon: obj.icon || '·', verb: obj.verb || '', tone: obj.tone || 'read', detail: obj.detail || '', at: t });
+      if (rows.length > MAX) rows.shift();
+      scheduleRender();
+      return;
+    }
+    if (kind === 'usage') {
+      const inTok = (obj.input || 0) + (obj.cacheRead || 0) + (obj.cacheWrite || 0);
+      if (!obj.h) { // 首屏回放的旧记录不算进「本轮」
+        usageIn += inTok;
+        usageOut += obj.output || 0;
+      }
+      pressure = obj.total || (obj.h ? pressure : inTok);
+      renderUsage();
+      return;
+    }
+    if (kind === 'ctx') {
+      if (obj.window) ctxWindow = obj.window;
+      renderUsage();
+      return;
+    }
+    if (!text) return;
+    const now = Date.now();
+    lastEventAt = now;
+
+    if (kind === 'state') {
+      stateText = text;
+      busy = !/空闲|结束/.test(text);
+      if (/^开始新一轮/.test(text)) {
+        usageIn = 0;
+        usageOut = 0;
+        renderUsage();
+      }
+      if (/^返回：/.test(text)) { // 「返回：正常」这种不再占一行，只在头部状态体现
+        render(false);
+        return;
+      }
+    } else if (kind === 'say') {
+      busy = false;
+      stateText = '已发出消息';
+    }
+
+    rows.push({ kind, text, at: now });
+    if (rows.length > MAX) rows.shift();
+    scheduleRender();
+  }
+
+  function render(rebuild) {
+    if (rebuild) {
+      const keep = logEl.scrollTop;
+      // 收起态按窗口高度决定显示几行：你把条拖高了就多显示几条，不然白瞎那么大地方
+      const fit = Math.max(10, Math.min(60, Math.floor((window.innerHeight - 22) / 18)));
+      const wanted = document.body.classList.contains('unlocked') ? rows : rows.slice(-fit);
+      logEl.textContent = '';
+      for (const r of wanted) {
+        const div = document.createElement('div');
+        if (r.kind === 'act') {
+          div.className = 'row act';
+          const ic = document.createElement('span');
+          ic.className = 'ic t-' + r.tone;
+          ic.textContent = r.icon;
+          const vb = document.createElement('span');
+          vb.className = 'vb t-' + r.tone;
+          vb.textContent = r.verb;
+          div.appendChild(ic);
+          div.appendChild(vb);
+          if (r.detail) {
+            const dt = document.createElement('span');
+            dt.className = 'det';
+            dt.textContent = r.detail;
+            div.appendChild(dt);
+          }
+        } else {
+          div.className = 'row ' + r.kind;
+          div.textContent = (r.kind === 'state' ? '· ' : '') + r.text;
+        }
+        logEl.appendChild(div);
+      }
+      logEl.scrollTop = stickBottom ? logEl.scrollHeight : keep;
+    }
+    if (stickBottom) logEl.scrollTop = logEl.scrollHeight;
+    updateChrome();
+    if (!unlocked) autoHeight();
+  }
+
+  const sidEl = document.getElementById('sid');
+  const pinEl = document.getElementById('btn-pin');
+
+  function setSid(session, pinned) {
+    if (session) sidEl.textContent = String(session).slice(0, 8);
+    sidEl.dataset.session = String(session || '');
+    const on = pinned === undefined ? pinEl.textContent === '🔒' : !!pinned;
+    pinEl.textContent = on ? '🔒' : '🔓';
+    pinEl.title = on ? '已锁定，点一下解锁' : '锁定会话：锁住后不再跟着别的会话跳';
+  }
+
+  pinEl.addEventListener('click', () => window.ticker.pin());
+
+  function updateChrome() {
+    const idle = Math.round((Date.now() - lastEventAt) / 1000);
+    let label = stateText;
+    if (idle > 4) label = pendingTool > 0 ? '等待工具返回…' : '等待中';
+    stateEl.textContent = label;
+    idleEl.textContent = idle + 's';
+    dotEl.className = idle > 25 ? 'warn' : busy ? 'busy' : '';
+  }
+  setInterval(updateChrome, 1000);
+
+  function autoHeight() {
+    if (manualHeight > 0) return;
+    const headH = document.getElementById('head').offsetHeight;
+    const want = Math.round(headH + logEl.scrollHeight + 8);
+    const h = Math.max(84, Math.min(200, want)); // 下限 84 ≈ 头部 22 + 三行 18*3 + 间距
+    if (Math.abs(h - lastHeight) >= 3) {
+      lastHeight = h;
+      window.ticker.resize(h);
+    }
+  }
+
+  const gripEl = document.getElementById('grip');
+  let dragging = false;
+  let dragStartY = 0;
+  let dragStartH = 0;
+  gripEl.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    dragStartY = e.screenY;
+    dragStartH = lastHeight || Math.round(document.getElementById('bar').getBoundingClientRect().height);
+    document.body.style.cursor = 'ns-resize';
+  });
+  const gripwEl = document.getElementById('gripw');
+  let wDragging = false;
+  let wStartX = 0;
+  let wStartW = 0;
+  gripwEl.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    wDragging = true;
+    wStartX = e.screenX;
+    wStartW = window.innerWidth;
+    document.body.style.cursor = 'ew-resize';
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (wDragging) {
+      window.ticker.resizeWidth(wStartW - (e.screenX - wStartX));
+      return;
+    }
+    if (!dragging) return;
+    const h = Math.max(28, Math.min(600, Math.round(dragStartH + (e.screenY - dragStartY))));
+    manualHeight = h; // 拖过就记住，展开/收起都不再改它
+    lastHeight = h;
+    unlockedH = h;
+    window.ticker.resize(h);
+  });
+  window.addEventListener('mouseup', () => {
+    if (wDragging) { wDragging = false; document.body.style.cursor = ''; }
+    if (!dragging) return;
+    dragging = false;
+    document.body.style.cursor = '';
+  });
+  gripEl.addEventListener('dblclick', () => {
+    manualHeight = 0;
+    unlockedH = 0;
+    lastHeight = 0;
+    autoHeight();
+  });
+
+  logEl.addEventListener('scroll', () => {
+    if (!unlocked) return;
+    stickBottom = isAtBottom();
+  });
+
+  window.ticker.onEvent(add);
+  window.ticker.onPin((p) => setSid(p && p.session, p && p.pinned));
+  window.ticker.onMode((on) => {
+    unlocked = !!on;
+    document.body.classList.toggle('unlocked', unlocked);
+    document.body.classList.toggle('locked', !unlocked);
+    stickBottom = true;
+    render(true);
+    // 展开/收起都不再改窗口高度：高度只由你自己拖（⇕ 或边缘），
+    // 没拖过才按内容自动伸缩。免得 420 顶掉你设好的高度。
+    if (unlocked) {
+      setTimeout(() => {
+        stickBottom = true;
+        logEl.scrollTop = logEl.scrollHeight;
+        sayEl.focus();
+      }, 80);
+    }
+  });
+
+  document.getElementById('btn-lock').addEventListener('click', () => window.ticker.toggle());
+  document.getElementById('btn-close').addEventListener('click', () => window.ticker.close());
+
+  // 边缘拖拽缩放：原生边框已关掉（那个「禁止」光标就是它画的），这里自己做
+  document.querySelectorAll('#edges i').forEach((el) => {
+    el.addEventListener('pointerdown', (ev) => {
+      const edge = (el.className || '').replace('e-', '');
+      if (!edge) return;
+      ev.preventDefault();
+      const startX = ev.screenX;
+      const startY = ev.screenY;
+      window.ticker.edge({ phase: 'begin', edge });
+      const onMove = (e) => window.ticker.edge({ phase: 'move', edge, dx: e.screenX - startX, dy: e.screenY - startY });
+      const onUp = () => {
+        window.ticker.edge({ phase: 'end', edge, dx: 0, dy: 0 });
+        // 拖过边缘也一样记住高度，别让自动高度下一秒把它缩回去
+        const h = window.innerHeight;
+        if (edge.indexOf('s') >= 0 || edge.indexOf('n') >= 0) {
+          manualHeight = h;
+          unlockedH = h;
+          lastHeight = h;
+        }
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  });
+
+  const sayEl = document.getElementById('say');
+  // 输入法兜底：点输入框时先把窗口拉成前台，再做一次 blur/focus。
+  // 等价于"去别的窗口打一下字再回来"，让 Windows 输入法把输入上下文重新挂到这条字幕条上，
+  // 不然偶发性的只能打英文。
+  sayEl.addEventListener('pointerdown', () => {
+    if (window.ticker.kick) window.ticker.kick();
+    setTimeout(() => {
+      try { sayEl.blur(); sayEl.focus(); } catch (e) {}
+    }, 40);
+  });
+  function submit() {
+    const text = sayEl.value.trim();
+    if (!text) return;
+    window.ticker.submit(text);
+    sayEl.value = '';
+    setTimeout(() => sayEl.focus(), 0);
+  }
+  document.getElementById('send').addEventListener('click', submit);
+  document.getElementById('stop').addEventListener('click', () => window.ticker.stop());
+  sayEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  });
+
+  let lastSent = null;
+  document.addEventListener('mousemove', (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const inside = !!(el && el.classList && el.classList.contains('hit'));
+    if (lastSent !== inside) { lastSent = inside; window.ticker.pointer(inside, true); }
+  });
+  document.addEventListener('mouseleave', () => {
+    lastSent = false;
+    window.ticker.pointer(false, false);
+  });
+
+  setInterval(() => { updateChrome(); if (!unlocked) autoHeight(); }, 1000);
+  render(true);
+</script>
+</body>
+</html>
+
