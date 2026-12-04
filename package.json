@@ -1,0 +1,33 @@
+{
+  "name": "dsh-ticker-overlay",
+  "version": "1.0.0",
+  "description": "A translucent always-on-top ticker strip for DeepSeek Harness: live session progress, scrollable history, inline message box and a stop button.",
+  "main": "main.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "electron",
+    "overlay",
+    "ticker",
+    "always-on-top",
+    "session-monitor"
+  ],
+  "author": "zeudh",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zeudh/dsh-ticker-overlay.git"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dsh": {
+    "kind": "app",
+    "platform": ["win32", "darwin", "linux"],
+    "entry": "main.js"
+  }
+}
