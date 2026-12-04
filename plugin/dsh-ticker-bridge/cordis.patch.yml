@@ -1,0 +1,5 @@
+# dsh-ticker-bridge —— 挂载声明（DSH bundle patch）
+# 只做一件事：把插件本体挂进 profile 的插件树。
+- insert:
+    - id: ticker-bridge
+      name: dsh-ticker-bridge
