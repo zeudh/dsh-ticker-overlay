@@ -1,0 +1,33 @@
+{
+  "name": "dsh-ticker-bridge",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Ticker overlay plugin: pushes each turn's process/output to the always-on-top bar, and hosts the sidebar panel that opens/closes it (host-side + web client).",
+  "main": "./host.js",
+  "exports": {
+    ".": "./host.js",
+    "./host": "./host.js",
+    "./client": "./client/client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "slots"
+      ],
+      "external": [
+        "react"
+      ]
+    }
+  },
+  "files": [
+    "host.js",
+    "client",
+    "cordis.patch.yml"
+  ]
+}
