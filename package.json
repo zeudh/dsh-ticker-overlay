@@ -1,11 +1,11 @@
 {
   "name": "dsh-ticker-overlay",
   "version": "1.0.0",
-  "description": "A translucent always-on-top ticker strip for DeepSeek Harness: live session progress, scrollable history, inline message box and a stop button.",
+  "description": "Always-on-top ticker strip for DeepSeek Harness: mirrors each turn's progress into a translucent bar at the top of the screen, with scrollable history, an inline message box and a stop button.",
   "main": "main.js",
   "type": "commonjs",
   "scripts": {
-    "start": "electron ."
+    "start": "electron main.js"
   },
   "keywords": [
     "dsh",
@@ -25,8 +25,14 @@
   "engines": {
     "node": ">=18"
   },
+  "dependencies": {
+    "dsh-ticker-bridge": "file:./plugin/dsh-ticker-bridge"
+  },
   "dsh": {
     "kind": "app",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "platform": ["win32", "darwin", "linux"],
     "entry": "main.js"
   }
