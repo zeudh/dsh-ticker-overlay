@@ -2,7 +2,17 @@
 
 > 给 [DeepSeek Harness](https://github.com/deepseek-ai) 用的**顶部字幕条**：屏幕最上方一条半透明浮层，实时滚动当前会话的进展。锁定态鼠标穿透、不影响任何点击；解锁后可拖动、滚历史、直接打字发消息、一键打断正在跑的一轮。
 
-![预览](docs/preview.png)
+运行中——状态点、耗时与 token 统计、可滚的历史：
+
+![运行中](docs/ticker-live.png)
+
+解锁后直接打字发消息，或一键打断当前这一轮：
+
+![输入与停止](docs/ticker-input.png)
+
+效果图：
+
+![效果图](docs/preview.png)
 
 ## 它解决什么问题
 
