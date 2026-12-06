@@ -105,7 +105,7 @@ function pruneCommands() {
 
 function startBridge() {
   seedSessionsFromLog();
-  const server = http.createServer((req, res) => {
+  const handler = (req, res) => {
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Headers': 'content-type',
@@ -124,10 +124,15 @@ function startBridge() {
       setTimeout(() => app.quit(), 120);
       return;
     }
+    if (url.pathname === '/ping') { // 身份灯：DSH 那边扫端口时只认这个，比 /next 轻
+      res.writeHead(200, Object.assign({ 'content-type': 'application/json' }, cors));
+      res.end('{"app":"dsh-ticker","port":' + (bound || 0) + '}');
+      return;
+    }
     if (url.pathname === '/next') {
       pruneCommands();
       const after = Number(url.searchParams.get('after') || 0) || 0;
-      const body = { commands: pending.filter((c) => c.id > after), session: currentSession };
+      const body = { app: 'dsh-ticker', commands: pending.filter((c) => c.id > after), session: currentSession };
       res.writeHead(200, Object.assign({ 'content-type': 'application/json' }, cors));
       res.end(JSON.stringify(body));
       return;
@@ -174,25 +179,111 @@ function startBridge() {
     }
     res.writeHead(404, cors);
     res.end('no');
-  });
-  // 端口不写死：7788 被占就往上找，找到就写进 port.txt 给 host 插件读
-  let port = BRIDGE_PORT;
-  const tryListen = () => {
-    server.listen(port, '127.0.0.1', () => {
-      try { fs.writeFileSync(PORT_FILE, String(port)); } catch {}
-      logLine('bridge listening 127.0.0.1:' + port);
-    });
   };
-  server.on('error', (e) => {
-    logLine('bridge error ' + e.message);
-    if (e.code === 'EADDRINUSE' && port < BRIDGE_PORT + 20) {
-      port += 1;
-      tryListen();
-      return;
+  // 端口：优先钉住 7788，并且「绑成功了才写文件，写的是真实绑定的那个号」。
+  // 原来的写法是撞一次就 port+=1 再 listen，而同一个错误会触发好几遍，
+  // 几个 listen 排队后完成顺序还乱，结果文件里写的号 ≠ 真正在监听的号，
+  // DSH 那边照着文件去敲，敲的是个没人住的房间 —— 发送/停止就全没反应。
+  let bound = 0;
+  let trying = false;
+  let givenUp = false;
+
+  function writePortFile(p) {
+    try {
+      const cur = String(fs.readFileSync(PORT_FILE, 'utf8')).trim();
+      if (cur === String(p)) return;
+    } catch {}
+    try {
+      fs.writeFileSync(PORT_FILE, String(p));
+    } catch (e) {
+      logLine('port.txt write failed ' + e.message);
     }
-    sendToWindow({ kind: 'state', text: '本地桥接端口被占用（' + port + '）' });
-  });
-  tryListen();
+  }
+
+  // 自愈：每 5 秒对一次账，文件里不是真实端口就按真实的重写。
+  // 只读 4 个字节比一下，开销可以忽略；专治「以后以任何方式又被写歪」。
+  const heal = setInterval(() => {
+    if (bound) writePortFile(bound);
+  }, 5000);
+  if (heal.unref) heal.unref();
+
+  // 问一句「这个口上住的是不是上一个我自己」，150ms 没人应声就当不是
+  function askPeer(p, cb) {
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      cb(v);
+    };
+    const req = http.get({ host: '127.0.0.1', port: p, path: '/ping', timeout: 150 }, (r) => {
+      let b = '';
+      r.on('data', (c) => {
+        b += c;
+      });
+      r.on('end', () => {
+        try {
+          finish(JSON.parse(b).app === 'dsh-ticker');
+        } catch {
+          finish(false);
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      finish(false);
+    });
+    req.on('error', () => finish(false));
+  }
+
+  function attempt(p) {
+    // 串行锁：上一次没出结果就绝不再起一次。原来就是这里叠出来的错位。
+    if (givenUp || bound || trying) return;
+    trying = true;
+    // 每个端口都用新的 server，避免失败过的 handle 被重用
+    const srv = http.createServer(handler);
+    const onError = (e) => {
+      srv.removeListener('listening', onListening);
+      trying = false;
+      try { srv.close(); } catch {}
+      logLine('bridge error ' + e.message);
+      if (e.code !== 'EADDRINUSE') {
+        sendToWindow({ kind: 'state', text: '本地桥接起不来（' + p + '）：' + e.code });
+        return;
+      }
+      askPeer(p, (mine) => {
+        if (mine) {
+          // 是旧的自己：请它退场，然后绑回同一个口，端口号就不会漂了
+          logLine('端口 ' + p + ' 上是旧的自己，请它退场');
+          const q = http.request({ host: '127.0.0.1', port: p, path: '/quit', method: 'POST', timeout: 300 }, () => {});
+          q.on('error', () => {});
+          q.on('timeout', () => q.destroy());
+          q.end();
+          setTimeout(() => attempt(p), 900);
+          return;
+        }
+        if (p < BRIDGE_PORT + 20) {
+          setTimeout(() => attempt(p + 1), 60);
+        } else {
+          givenUp = true;
+          sendToWindow({ kind: 'state', text: '本地桥接端口全被占（' + BRIDGE_PORT + '–' + p + '）' });
+        }
+      });
+    };
+    const onListening = () => {
+      srv.removeListener('error', onError);
+      trying = false;
+      const addr = srv.address();
+      const real = addr && addr.port ? addr.port : p;
+      bound = real;
+      writePortFile(real); // 关键：写实际绑定的端口，不写变量
+      logLine('bridge listening 127.0.0.1:' + real);
+    };
+    srv.once('error', onError);
+    srv.once('listening', onListening);
+    srv.listen(p, '127.0.0.1');
+  }
+
+  attempt(BRIDGE_PORT);
 }
 
 function sendToWindow(obj) {
